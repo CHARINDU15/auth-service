@@ -1,7 +1,11 @@
 const knex = require('knex');
 const pino = require('pino');
+const dns = require('dns');
+const { promisify } = require('util');
 
 const logger = pino({ level: process.env.LOG_LEVEL || 'info' });
+
+const lookup = promisify(dns.lookup);
 
 // Supabase connection (PostgreSQL)
 const db = knex({
@@ -15,6 +19,17 @@ const db = knex({
     ssl: {
       rejectUnauthorized: false,
       ca: process.env.SUPABASE_DB_SSL_CERT
+    },
+    // Custom DNS lookup to handle IPv6
+    lookup: async (hostname, options, callback) => {
+      try {
+        const result = await lookup(hostname, { all: true });
+        // Prefer IPv4, fallback to IPv6
+        const address = result.find(r => r.family === 4) || result[0];
+        callback(null, address.address, address.family);
+      } catch (error) {
+        callback(error);
+      }
     },
     pool: {
       min: parseInt(process.env.DB_POOL_MIN) || 2,
